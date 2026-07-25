@@ -1,0 +1,168 @@
+name: intentflow
+
+x-langfuse-environment: &langfuse-environment
+  NEXTAUTH_URL: http://localhost:3001
+  DATABASE_URL: postgresql://postgres:langfuse-postgres@langfuse-postgres:5432/postgres
+  SALT: agent-observatory-local-salt
+  ENCRYPTION_KEY: 9d2a4de98a765b8b8cf6f984234e90c8eec97a46c49f51a66dfc445743dc83ab
+  TELEMETRY_ENABLED: "false"
+  CLICKHOUSE_MIGRATION_URL: clickhouse://langfuse-clickhouse:9000
+  CLICKHOUSE_URL: http://langfuse-clickhouse:8123
+  CLICKHOUSE_USER: clickhouse
+  CLICKHOUSE_PASSWORD: langfuse-clickhouse
+  CLICKHOUSE_CLUSTER_ENABLED: "false"
+  LANGFUSE_S3_EVENT_UPLOAD_BUCKET: langfuse
+  LANGFUSE_S3_EVENT_UPLOAD_REGION: auto
+  LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID: minio
+  LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY: langfuse-minio
+  LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT: http://langfuse-minio:9000
+  LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE: "true"
+  LANGFUSE_S3_EVENT_UPLOAD_PREFIX: events/
+  LANGFUSE_S3_MEDIA_UPLOAD_BUCKET: langfuse
+  LANGFUSE_S3_MEDIA_UPLOAD_REGION: auto
+  LANGFUSE_S3_MEDIA_UPLOAD_ACCESS_KEY_ID: minio
+  LANGFUSE_S3_MEDIA_UPLOAD_SECRET_ACCESS_KEY: langfuse-minio
+  LANGFUSE_S3_MEDIA_UPLOAD_ENDPOINT: http://localhost:9090
+  LANGFUSE_S3_MEDIA_UPLOAD_FORCE_PATH_STYLE: "true"
+  LANGFUSE_S3_MEDIA_UPLOAD_PREFIX: media/
+  REDIS_HOST: langfuse-redis
+  REDIS_PORT: "6379"
+  REDIS_AUTH: langfuse-redis
+  REDIS_TLS_ENABLED: "false"
+
+x-langfuse-dependencies: &langfuse-dependencies
+  langfuse-postgres:
+    condition: service_healthy
+  langfuse-clickhouse:
+    condition: service_healthy
+  langfuse-redis:
+    condition: service_healthy
+  langfuse-minio:
+    condition: service_healthy
+
+services:
+  api:
+    build: .
+    env_file: .env
+    environment:
+      DATABASE_PATH: /data/agent-observatory.db
+      LANGFUSE_PUBLIC_KEY: pk-lf-agent-observatory-local
+      LANGFUSE_SECRET_KEY: sk-lf-agent-observatory-local
+      LANGFUSE_BASE_URL: http://langfuse-web:3000
+    ports:
+      - "8000:8000"
+    volumes:
+      - agent-data:/data
+    depends_on:
+      langfuse-web:
+        condition: service_started
+
+  langfuse-web:
+    image: docker.io/langfuse/langfuse:3
+    restart: unless-stopped
+    depends_on: *langfuse-dependencies
+    ports:
+      - "3001:3000"
+    environment:
+      <<: *langfuse-environment
+      NEXTAUTH_SECRET: agent-observatory-nextauth-secret
+      LANGFUSE_INIT_ORG_ID: agent-observatory-org
+      LANGFUSE_INIT_ORG_NAME: IntentFlow
+      LANGFUSE_INIT_PROJECT_ID: agent-observatory-project
+      LANGFUSE_INIT_PROJECT_NAME: Multi-Agent Traces
+      LANGFUSE_INIT_PROJECT_PUBLIC_KEY: pk-lf-agent-observatory-local
+      LANGFUSE_INIT_PROJECT_SECRET_KEY: sk-lf-agent-observatory-local
+      LANGFUSE_INIT_USER_EMAIL: admin@agent-observatory.local
+      LANGFUSE_INIT_USER_NAME: Local Admin
+      LANGFUSE_INIT_USER_PASSWORD: local-langfuse-password
+
+  langfuse-worker:
+    image: docker.io/langfuse/langfuse-worker:3
+    restart: unless-stopped
+    depends_on: *langfuse-dependencies
+    environment: *langfuse-environment
+
+  langfuse-clickhouse:
+    image: docker.io/clickhouse/clickhouse-server:25.12
+    restart: unless-stopped
+    user: "101:101"
+    environment:
+      CLICKHOUSE_DB: default
+      CLICKHOUSE_USER: clickhouse
+      CLICKHOUSE_PASSWORD: langfuse-clickhouse
+    volumes:
+      - langfuse-clickhouse-data:/var/lib/clickhouse
+      - langfuse-clickhouse-logs:/var/log/clickhouse-server
+    healthcheck:
+      test: wget --no-verbose --tries=1 --spider http://localhost:8123/ping || exit 1
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  langfuse-minio:
+    image: cgr.dev/chainguard/minio
+    restart: unless-stopped
+    entrypoint: sh
+    command: -c 'mkdir -p /data/langfuse && minio server --address ":9000" --console-address ":9001" /data'
+    environment:
+      MINIO_ROOT_USER: minio
+      MINIO_ROOT_PASSWORD: langfuse-minio
+    ports:
+      - "9090:9000"
+    volumes:
+      - langfuse-minio-data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 2s
+      timeout: 5s
+      retries: 10
+
+  langfuse-redis:
+    image: docker.io/redis:7
+    restart: unless-stopped
+    command: --requirepass langfuse-redis --maxmemory-policy noeviction
+    volumes:
+      - langfuse-redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "langfuse-redis", "ping"]
+      interval: 3s
+      timeout: 5s
+      retries: 10
+
+  langfuse-postgres:
+    image: docker.io/postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: langfuse-postgres
+      POSTGRES_DB: postgres
+      TZ: UTC
+      PGTZ: UTC
+    volumes:
+      - langfuse-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  # Keep the existing volume names so renaming the project does not erase local runs or traces.
+  agent-data:
+    name: agent-observatory_agent-data
+    external: true
+  langfuse-postgres-data:
+    name: agent-observatory_langfuse-postgres-data
+    external: true
+  langfuse-clickhouse-data:
+    name: agent-observatory_langfuse-clickhouse-data
+    external: true
+  langfuse-clickhouse-logs:
+    name: agent-observatory_langfuse-clickhouse-logs
+    external: true
+  langfuse-minio-data:
+    name: agent-observatory_langfuse-minio-data
+    external: true
+  langfuse-redis-data:
+    name: agent-observatory_langfuse-redis-data
+    external: true

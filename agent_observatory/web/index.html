@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="Observable multi-agent routing with LangGraph and Langfuse.">
+  <title>IntentFlow</title><link rel="stylesheet" href="/assets/styles.css">
+</head>
+<body>
+<main class="shell">
+  <header><div class="brand"><span>IF</span> IntentFlow</div><div id="health" class="pill">Connecting</div></header>
+  <section class="hero">
+    <p class="eyebrow">LangGraph multi-agent system</p>
+    <h1>One question.<br><em>The right specialist.</em></h1>
+    <p>Watch a triage agent route work to research, calculation, summarization, or human review—with every handoff ready for Langfuse tracing.</p>
+  </section>
+  <section class="workspace">
+    <form id="queryForm" class="panel composer">
+      <div class="panel-head"><div><small>New request</small><h2>Ask the agent team</h2></div><span>01</span></div>
+      <label for="query">User query</label>
+      <textarea id="query" required>Calculate (245 * 18) / 7</textarea>
+      <div class="examples">
+        <button type="button" data-query="Research what LangGraph is and explain it simply.">Research</button>
+        <button type="button" data-query="Calculate (245 * 18) / 7">Calculate</button>
+        <button type="button" data-query="Summarize: LangGraph models workflows as state, nodes, and edges. Nodes perform work, while conditional edges decide which node executes next.">Summarize</button>
+        <button type="button" data-query="Help">Escalate</button>
+      </div>
+      <button class="primary" type="submit">Route request <span>→</span></button>
+    </form>
+    <section class="panel result">
+      <div class="panel-head"><div><small>Live execution</small><h2>Agent handoff</h2></div><span id="route">Ready</span></div>
+      <div id="empty" class="empty"><div>◇</div><h3>The trace will unfold here.</h3><p>Submit a query to inspect routing confidence, node handoffs, and the final answer.</p></div>
+      <div id="output" hidden>
+        <div class="metrics"><div><small>Route</small><strong id="routeMetric">—</strong></div><div><small>Confidence</small><strong id="confidence">—</strong></div><div><small>Status</small><strong id="status">—</strong></div></div>
+        <h3>Execution path</h3><div id="steps" class="steps"></div>
+        <h3>Response</h3><div id="answer" class="answer"></div>
+      </div>
+    </section>
+  </section>
+</main>
+<div id="toast" class="toast"></div><script src="/assets/app.js"></script>
+</body></html>
